@@ -115,8 +115,18 @@ _TOKEN_STORE_MARKERS = (
 
 
 def token_store_path() -> Path:
-    """xurl's on-disk OAuth token store (~/.xurl)."""
-    return Path.home() / ".xurl"
+    """xurl's on-disk OAuth token store.
+
+    Legacy xurl wrote to ~/.xurl; current releases (>=1.x) may write to the
+    XDG config path ~/.config/xurl/auth.yml. Keep ~/.xurl as the default
+    (existing stores and tests), but prefer the XDG store when it exists and
+    the legacy one does not.
+    """
+    legacy = Path.home() / ".xurl"
+    if legacy.is_file():
+        return legacy
+    xdg = Path.home() / ".config" / "xurl" / "auth.yml"
+    return xdg if xdg.is_file() else legacy
 
 
 def stored_auth_status() -> Tuple[str, str]:

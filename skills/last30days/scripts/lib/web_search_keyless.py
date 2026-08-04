@@ -100,19 +100,27 @@ def keyless_search(
     config: dict,
     count: int = 5,
 ) -> tuple[list[dict], dict]:
-    """Run keyless web search; returns (items, artifact). Never raises."""
-    items = _search_ddg(query, count)
-    used = "ddg"
-    if not items:
-        # DuckDuckGo anomaly-blocks datacenter IPs (202 challenge page); fall
-        # back to Startpage, which still serves organic results there.
-        items = _search_startpage(query, count)
-        used = "startpage"
-    if not items:
-        searxng_url = (config.get("LAST30DAYS_SEARXNG_URL") or "").strip()
-        if searxng_url:
-            items = _search_searxng(query, count, searxng_url)
-            used = "searxng"
+    """Run keyless web search; returns (items, artifact). Never raises.
+
+    When LAST30DAYS_SEARXNG_URL is configured, the local SearXNG instance is
+    the SOLE keyless backend (DDG/Startpage disabled): it is deterministic,
+    privacy-preserving, and immune to datacenter-IP anomaly blocks. Without
+    it, fall back to DuckDuckGo HTML, then Startpage. Local patch 2026-08-03.
+    """
+    items: list[dict] = []
+    used = None
+    searxng_url = (config.get("LAST30DAYS_SEARXNG_URL") or "").strip()
+    if searxng_url:
+        items = _search_searxng(query, count, searxng_url)
+        used = "searxng"
+    else:
+        items = _search_ddg(query, count)
+        used = "ddg"
+        if not items:
+            # DuckDuckGo anomaly-blocks datacenter IPs (202 challenge page);
+            # fall back to Startpage, which still serves organic results there.
+            items = _search_startpage(query, count)
+            used = "startpage"
     artifact = {
         "label": "keyless",
         "webSearchQueries": [query],

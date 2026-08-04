@@ -1,6 +1,7 @@
 import unittest
 
 from lib import normalize
+from lib.schema import SourceItem
 
 
 class NormalizeV3Tests(unittest.TestCase):
@@ -231,13 +232,45 @@ class NormalizeV3Tests(unittest.TestCase):
         )
         self.assertAlmostEqual(math.log1p(50000), signals._top_comment_score(normalized[0]), places=4)
 
-    def test_grounding_requires_a_usable_date(self):
+    def test_grounding_retains_dateless_items(self):
         items = [
             {
                 "id": "g-1",
                 "title": "Undated result",
                 "url": "https://example.com/undated",
                 "snippet": "No date attached.",
+            }
+        ]
+        normalized = normalize.normalize_source_items(
+            "grounding",
+            items,
+            "2026-02-15",
+            "2026-03-17",
+        )
+        self.assertEqual(1, len(normalized))
+        self.assertEqual(
+            SourceItem(
+                item_id="g-1",
+                source="grounding",
+                title="Undated result",
+                body="Undated result\nNo date attached.",
+                url="https://example.com/undated",
+                container="example.com",
+                published_at=None,
+                date_confidence="low",
+                snippet="No date attached.",
+            ),
+            normalized[0],
+        )
+
+    def test_grounding_drops_dated_items_outside_window(self):
+        items = [
+            {
+                "id": "g-old",
+                "title": "Old result",
+                "url": "https://example.com/old",
+                "snippet": "Dated outside window.",
+                "date": "2026-01-01",
             }
         ]
         normalized = normalize.normalize_source_items(

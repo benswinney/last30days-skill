@@ -90,7 +90,12 @@ def normalize_source_items(
         # Simulation" miss: 26 open roles filtered to 3 by a 30-day window).
         # Keep the full board; recency is annotated, not used to drop.
         return normalized
-    require_date = source == "grounding"
+    # Grounding (web) strictly requires dates ONLY when the backend supplied
+    # them (Brave/Exa/Serper/Parallel all return page dates). The keyless path
+    # (DDG -> Startpage -> SearXNG fallback) never has dates; dateless items
+    # are kept and score with low date confidence instead of being dropped,
+    # so a keyless web source is not silently zeroed. Local patch 2026-08-03.
+    require_date = source == "grounding" and any(item.get("date") for item in items)
     filtered = filter_by_date_range(
         normalized, from_date, to_date, require_date=require_date
     )
