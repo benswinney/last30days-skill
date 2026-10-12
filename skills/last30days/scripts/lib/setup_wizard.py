@@ -217,7 +217,7 @@ def run_auto_setup(config: Dict[str, Any], *, allow_browser_cookies: bool = Fals
 
 # Generous timeout: the install shells out to `npx`, which may download the
 # Printing Press package and build the Go binary over the network.
-DIGG_INSTALL_TIMEOUT = 300
+DIGG_INSTALL_TIMEOUT = 1200
 DIGG_CLI_BIN = "digg-pp-cli"
 # Pin the catalog installer; matches printing-press-library npm 0.1.16 default
 # ($HOME/.local/bin on macOS/Linux).

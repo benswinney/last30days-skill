@@ -60,6 +60,19 @@ class TestKeylessSearch:
         assert items[0]["url"] == "https://searxng.example/a"
         assert artifact["keyless_backend"] == "searxng"
 
+    def test_searxng_is_sole_backend_when_configured(self):
+        searxng_payload = {"results": [
+            {"url": "https://searxng.example/a", "title": "SX A", "content": "sx snippet"},
+        ]}
+        with mock.patch.object(web_search_keyless.http, "get_text", return_value=_DDG_HTML) as ddg, \
+             mock.patch.object(web_search_keyless.http, "get", return_value=searxng_payload):
+            items, artifact = web_search_keyless.keyless_search(
+                "topic", ("2026-02-25", "2026-03-27"),
+                {"LAST30DAYS_SEARXNG_URL": "https://searxng.example"})
+        ddg.assert_not_called()
+        assert [i["url"] for i in items] == ["https://searxng.example/a"]
+        assert artifact["keyless_backend"] == "searxng"
+
     def test_skips_non_http_results(self):
         html = '<a class="result__a" href="//duckduckgo.com/l/?uddg=javascript%3Avoid(0)">bad</a>'
         with mock.patch.object(web_search_keyless.http, "get_text", return_value=html):
