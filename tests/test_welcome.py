@@ -22,6 +22,8 @@ class TestWelcome(unittest.TestCase):
             "Digg",
             "arXiv",
             "Techmeme",
+            "News RSS",
+            "Yahoo Finance",
             "StockTwits",
             "Trustpilot",
             "Hacker News",

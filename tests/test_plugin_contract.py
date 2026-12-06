@@ -149,6 +149,22 @@ class TestPluginContract(unittest.TestCase):
         self.assertFalse((ROOT / "hooks" / "hooks.json").exists())
         self.assertFalse((ROOT / "hooks" / "scripts" / "check-config.sh").exists())
 
+    def test_claude_plugin_hook_is_stop_only_and_collision_free(self) -> None:
+        manifest = _json(ROOT / ".claude-plugin" / "plugin.json")
+        self.assertEqual("./.claude-plugin/hooks.json", manifest.get("hooks"))
+        hooks_doc = _json(ROOT / ".claude-plugin" / "hooks.json")
+        hooks_map = hooks_doc.get("hooks") or {}
+        self.assertEqual({"Stop"}, set(hooks_map.keys()))
+        self.assertNotIn("SessionStart", hooks_map)
+        groups = hooks_map["Stop"]
+        self.assertEqual(1, len(groups))
+        handlers = groups[0].get("hooks") or []
+        self.assertEqual(1, len(handlers))
+        self.assertEqual("command", handlers[0].get("type"))
+        self.assertIn("${CLAUDE_PLUGIN_ROOT}/skills/last30days/scripts/capture_brief_hook.py", handlers[0].get("command", ""))
+        self.assertLessEqual(handlers[0].get("timeout", 99), 10)
+        self.assertTrue((SKILL_ROOT / "scripts" / "capture_brief_hook.py").is_file())
+
     def test_mcp_manifest_credential_entries_are_sensitive(self) -> None:
         # Every user_config entry that names a credential (title ends in _KEY
         # or _TOKEN, or _PASSWORD) must be marked sensitive so Claude Desktop
@@ -179,6 +195,25 @@ class TestPluginContract(unittest.TestCase):
         self.assertIn("developer.x.com", entry["description"])
         env_map = manifest["server"]["mcp_config"]["env"]
         self.assertEqual("${user_config.x_bearer_token}", env_map["X_BEARER_TOKEN"])
+
+    def test_mcp_manifest_declares_bsky_handle_and_x_backend(self) -> None:
+        manifest = _json(ROOT / "mcp" / "manifest.json")
+        user_config = manifest["user_config"]
+        env_map = manifest["server"]["mcp_config"]["env"]
+
+        bsky = user_config["bsky_handle"]
+        self.assertEqual("BSKY_HANDLE", bsky["title"])
+        self.assertEqual("string", bsky["type"])
+        self.assertIs(False, bsky["sensitive"])
+        self.assertIs(False, bsky["required"])
+        self.assertEqual("${user_config.bsky_handle}", env_map["BSKY_HANDLE"])
+
+        x_backend = user_config["last30days_x_backend"]
+        self.assertEqual("LAST30DAYS_X_BACKEND", x_backend["title"])
+        self.assertEqual("string", x_backend["type"])
+        self.assertIs(False, x_backend["sensitive"])
+        self.assertIs(False, x_backend["required"])
+        self.assertEqual("${user_config.last30days_x_backend}", env_map["LAST30DAYS_X_BACKEND"])
 
     def test_mcp_manifest_env_and_user_config_cross_reference(self) -> None:
         # Python-side mirror of mcp/internal/manifest/manifest_test.go so the
