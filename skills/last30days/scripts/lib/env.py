@@ -863,6 +863,8 @@ def get_config(policy: ConfigLoadPolicy | None = None) -> dict[str, Any]:
         ('LAST30DAYS_NATIVE_SEARCH', None),
         # Optional SearXNG instance for the keyless-search fallback rung.
         ('LAST30DAYS_SEARXNG_URL', None),
+        # Opt-in (local patch): with the URL above, SearXNG is the only keyless rung.
+        ('LAST30DAYS_SEARXNG_ONLY', None),
         # Keyless TikTok/Instagram lane switches (lib/shortform_oss.py):
         # discovery freshness (on/off/backend list) and TikTok creator expansion.
         ('LAST30DAYS_SHORTFORM_FRESHNESS', None),

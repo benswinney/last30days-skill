@@ -17,7 +17,8 @@ Vendor-neutral rungs, all stdlib-only via :mod:`http`:
   2. Startpage HTML results, tried when DuckDuckGo yields nothing — notably
      when DuckDuckGo anomaly-blocks a datacenter IP with a 202 challenge page.
   3. A configurable SearXNG instance returning JSON (``LAST30DAYS_SEARXNG_URL``),
-     tried when the HTML rungs yield nothing.
+     tried when the HTML rungs yield nothing. Set ``LAST30DAYS_SEARXNG_ONLY``
+     truthy as well to make SearXNG the only rung (local patch, opt-in).
 
 Each HTML rung keeps a health state for the run (:class:`RungHealth`). A 403
 marks a rung ``blocked`` and a 429 that survived its one retry (or a known
@@ -37,6 +38,7 @@ from __future__ import annotations
 
 import html
 import ipaddress
+import os
 import re
 import threading
 import time
@@ -122,6 +124,8 @@ BLOCKED = "blocked"
 SKIPPED = "skipped"
 # States that take a rung out of the run.
 _DOWN = frozenset({THROTTLED, BLOCKED})
+# Opt-in (local patch): with LAST30DAYS_SEARXNG_URL also set, every HTML rung is skipped.
+SEARXNG_ONLY_ENV = "LAST30DAYS_SEARXNG_ONLY"
 
 
 class RungHealth:
@@ -180,6 +184,16 @@ def seed_rung_health(states: Mapping[str, str]) -> None:
 def reset_rung_health() -> None:
     """Forget every rung's state (call between runs in one process)."""
     RUNG_HEALTH.reset()
+
+
+def _searxng_only(config: Mapping[str, Any]) -> bool:
+    """True when ``LAST30DAYS_SEARXNG_ONLY`` is truthy and a SearXNG URL is configured."""
+    flag = config.get(SEARXNG_ONLY_ENV)
+    if flag is None:
+        flag = os.environ.get(SEARXNG_ONLY_ENV)
+    if str(flag or "").strip().lower() not in {"1", "true", "yes", "on"}:
+        return False
+    return bool((config.get("LAST30DAYS_SEARXNG_URL") or "").strip())
 
 
 def _domain(url: str) -> str:
@@ -412,10 +426,6 @@ def keyless_search(
 ) -> tuple[list[dict], dict]:
     """Run keyless web search; returns (items, artifact). Never raises.
 
-    When LAST30DAYS_SEARXNG_URL is configured, SearXNG is the SOLE keyless
-    backend: the HTML rungs (Brave, DuckDuckGo, Startpage) are not tried and
-    are reported as skipped (local patch). Without it, use the HTML ladder.
-
     ``deadline_monotonic`` bounds every page fetch, and no further rung starts
     once it passes or ``cancel`` is set.
     ``accept_result`` filters each rung before deciding whether it served.
@@ -425,6 +435,9 @@ def keyless_search(
     names the state each HTML rung reached for this query (``skipped`` for a
     rung down earlier in the run).
     """
+    if _searxng_only(config):
+        # Opt-in SearXNG-only mode: start the run with every HTML rung skipped.
+        seed_rung_health({rung: BLOCKED for rung in RUNGS})
     tried: dict[str, str] = {}
     items: list[dict] = []
     used = "ddg"
@@ -443,10 +456,9 @@ def keyless_search(
 
     searxng_attempted = False
     searxng_state: Optional[str] = None
-    searxng_sole = bool((config.get("LAST30DAYS_SEARXNG_URL") or "").strip())
     with http.tee_failures() as run_failures:
         for rung, search in ladder:
-            if searxng_sole or stopped():
+            if stopped():
                 tried[rung] = SKIPPED
                 continue
             if not RUNG_HEALTH.usable(rung):

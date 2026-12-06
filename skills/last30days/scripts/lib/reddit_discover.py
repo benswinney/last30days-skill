@@ -296,6 +296,8 @@ def _ask(
             if generation != _RUN_GENERATION:
                 return None, {}, False
         search_config = {"LAST30DAYS_SEARXNG_URL": url} if url else {}
+        if url and config and config.get("LAST30DAYS_SEARXNG_ONLY") is not None:
+            search_config["LAST30DAYS_SEARXNG_ONLY"] = config["LAST30DAYS_SEARXNG_ONLY"]
         extra = {"deadline_monotonic": deadline} if deadline is not None else {}
         # The web rungs' failures are the floor's own health, not the Reddit
         # source's: keep them out of the stream's failure sink.

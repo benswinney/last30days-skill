@@ -74,19 +74,6 @@ class TestKeylessSearch:
         assert items[0]["url"] == "https://searxng.example/a"
         assert artifact["keyless_backend"] == "searxng"
 
-    def test_searxng_is_sole_backend_when_configured(self):
-        searxng_payload = {"results": [
-            {"url": "https://searxng.example/a", "title": "SX A", "content": "sx snippet"},
-        ]}
-        with mock.patch.object(web_search_keyless.http, "get_text", return_value=_DDG_HTML) as ddg, \
-             mock.patch.object(web_search_keyless.http, "get", return_value=searxng_payload):
-            items, artifact = web_search_keyless.keyless_search(
-                "topic", ("2026-02-25", "2026-03-27"),
-                {"LAST30DAYS_SEARXNG_URL": "https://searxng.example"})
-        ddg.assert_not_called()
-        assert [i["url"] for i in items] == ["https://searxng.example/a"]
-        assert artifact["keyless_backend"] == "searxng"
-
     @staticmethod
     def _thread_only(item):
         return "reddit.com/r/" in item["url"]
@@ -140,10 +127,9 @@ class TestKeylessSearch:
             )
         assert items == []
         assert artifact["keyless_searxng"] == state
-        # The rung map stays HTML-only. SearXNG is the sole backend when configured (local patch),
-        # so every HTML rung is skipped rather than tried.
+        # The HTML rungs keep their own states and the rung map stays HTML-only.
         assert "searxng" not in artifact["keyless_rungs"]
-        assert all(artifact["keyless_rungs"][rung] == "skipped" for rung in web_search_keyless.RUNGS)
+        assert all(artifact["keyless_rungs"][rung] == "empty" for rung in web_search_keyless.RUNGS)
 
     def test_ordinary_http_timeout_is_a_searxng_timeout_but_not_a_run_cutoff(self):
         failure = http.HTTPError("request timed out", outcome_state=health.TIMEOUT)
