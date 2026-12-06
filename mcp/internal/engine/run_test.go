@@ -204,6 +204,21 @@ func TestBuildEnvDropsAllPreExistingPythonPath(t *testing.T) {
 	}
 }
 
+func TestBuildEnvDeduplicatesOverriddenExtraEnvKeys(t *testing.T) {
+	t.Setenv("LAST30DAYS_X_BACKEND", "${user_config.last30days_x_backend}")
+	out := buildEnv("/cache/dir", []string{"LAST30DAYS_X_BACKEND=xapi"})
+
+	var matches []string
+	for _, kv := range out {
+		if strings.HasPrefix(kv, "LAST30DAYS_X_BACKEND=") {
+			matches = append(matches, kv)
+		}
+	}
+	if len(matches) != 1 || matches[0] != "LAST30DAYS_X_BACKEND=xapi" {
+		t.Fatalf("LAST30DAYS_X_BACKEND entries = %#v, want single override LAST30DAYS_X_BACKEND=xapi", matches)
+	}
+}
+
 func TestRunSurfacesExitCode(t *testing.T) {
 	stub := makeStubPython(t)
 	cache := stageCache(t)
@@ -283,10 +298,7 @@ func TestRunCanceledBeforeStart(t *testing.T) {
 }
 
 func TestResolvePythonHonorsEnvOverride(t *testing.T) {
-	executable, err := os.Executable()
-	if err != nil {
-		t.Fatalf("os.Executable: %v", err)
-	}
+	executable := fakePython(t, t.TempDir(), "selected-python", "3.12")
 	t.Setenv(PythonEnvOverride, executable)
 	t.Setenv("PATH", "")
 
@@ -336,15 +348,7 @@ func TestResolvePythonRejectsInvalidEnvOverride(t *testing.T) {
 
 func TestResolvePythonDefaultsToPython3Lookup(t *testing.T) {
 	dir := t.TempDir()
-	name := DefaultPythonBinary
-	if runtime.GOOS == "windows" {
-		name += ".exe"
-		t.Setenv("PATHEXT", ".COM;.EXE;.BAT;.CMD")
-	}
-	candidate := filepath.Join(dir, name)
-	if err := os.WriteFile(candidate, []byte("stub"), 0o755); err != nil {
-		t.Fatalf("write default python stub: %v", err)
-	}
+	candidate := fakePython(t, dir, DefaultPythonBinary, "3.12")
 	t.Setenv(PythonEnvOverride, "temporarily-set-for-cleanup")
 	if err := os.Unsetenv(PythonEnvOverride); err != nil {
 		t.Fatalf("unset %s: %v", PythonEnvOverride, err)
@@ -369,6 +373,7 @@ func TestResolvePythonDefaultsToPython3Lookup(t *testing.T) {
 }
 
 func TestRunMissingPython(t *testing.T) {
+	unsetPythonOverride(t)
 	cache := stageCache(t)
 	// Empty PATH guarantees the lookup fails. PythonPath stays unset so Run
 	// falls through to exec.LookPath.
@@ -391,6 +396,7 @@ func TestRunMissingPython(t *testing.T) {
 }
 
 func TestResolvePythonRejectsRelativePATH(t *testing.T) {
+	unsetPythonOverride(t)
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX executable fixture")
 	}
@@ -407,12 +413,13 @@ func TestResolvePythonRejectsRelativePATH(t *testing.T) {
 }
 
 func TestResolvePythonAcceptsAbsolutePATH(t *testing.T) {
+	unsetPythonOverride(t)
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX executable fixture")
 	}
 	dir := t.TempDir()
 	want := filepath.Join(dir, DefaultPythonBinary)
-	if err := os.WriteFile(want, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+	if err := os.WriteFile(want, []byte("#!/bin/sh\nprintf '3.12\\n'\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir)

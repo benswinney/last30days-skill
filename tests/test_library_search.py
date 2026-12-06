@@ -43,6 +43,36 @@ def _write_report(
     return path
 
 
+@pytest.mark.parametrize(("headline", "query"), [
+    ("Résumé writing", "résumé"),
+    ("Résumé writing", "re\u0301sume\u0301"),
+    ("Re\u0301sume\u0301 writing", "résumé"),
+    ("Việt Nam", "Vie\u0323\u0302t Nam"),
+    ("Vie\u0323\u0302t Nam", "Việt Nam"),
+    ("क़लम", "क़लम"),
+    ("\u1100\u1161\u11a8", "\u1100\u1161\u11a8"),
+])
+def test_search_matches_accented_and_non_latin_words(tmp_path, headline, query):
+    memory = tmp_path / "memory"
+    memory.mkdir()
+    _write_report(
+        memory,
+        name="hiring.md",
+        topic="Hiring",
+        date="2026-07-01",
+        headline=headline,
+        evidence="Applicants are updating their documents.",
+    )
+    db_path = tmp_path / "library.db"
+    library_index.sync_library(memory, tmp_path / "briefs", db_path=db_path)
+
+    matches = library_index.search(query, db_path=db_path, store_db_path=tmp_path / "store.db")
+    assert [match.topic for match in matches] == ["Hiring"]
+    assert not library_index.search(
+        query + " nonexistent", db_path=db_path, store_db_path=tmp_path / "store.db",
+    )
+
+
 def test_index_search_relevance_and_incremental_edit_delete_rename(tmp_path):
     memory = tmp_path / "memory"
     memory.mkdir()
@@ -100,6 +130,30 @@ def test_index_search_relevance_and_incremental_edit_delete_rename(tmp_path):
     assert pruned.removed == 2
     with sqlite3.connect(db_path) as conn:
         assert conn.execute("SELECT COUNT(*) FROM library_documents").fetchone()[0] == 1
+
+
+def test_search_keeps_same_day_briefs_with_the_same_headline(tmp_path):
+    paths = [
+        _write_report(
+            tmp_path,
+            name=f"transit-raw-{days}d.md",
+            topic="Transit",
+            date="2026-07-01",
+            headline="Transit service expands",
+            evidence=f"Transit changes over the last {days} days.",
+        )
+        for days in (7, 30)
+    ]
+
+    matches, _ = library_index.sync_and_search(
+        "Transit",
+        memory_dir=tmp_path,
+        briefs_dir=tmp_path / "briefs",
+        db_path=tmp_path / "library.db",
+        store_db_path=tmp_path / "missing-store.db",
+    )
+
+    assert sorted(match.source_path for match in matches) == sorted(map(str, paths))
 
 
 def test_search_merges_dated_store_sightings(tmp_path, monkeypatch):
@@ -710,3 +764,89 @@ def test_markdown_save_to_scoped_dir_syncs_a_scoped_index(tmp_path):
         scoped_root / "briefings",
         db_path=scoped_root / ".last30days-library.db",
     )
+
+
+def test_index_entry_upserts_finished_brief_in_o1_and_excludes_corpus_briefs(
+    tmp_path, monkeypatch
+):
+    memory = tmp_path / "memory"
+    finished = memory / "finished"
+    finished.mkdir(parents=True)
+    db_path = tmp_path / "library.db"
+    public_brief = finished / "anthropic-2026-11-21.md"
+    public_brief.write_text(
+        """🌐 last30days · Anthropic · Oct 22 to Nov 21, 2026 · v4.5.0
+
+What I learned:
+
+Developers praise Claude Code reliability on multi-file refactors.
+
+```text
+---
+✅ All agents reported back!
+└─ 🗓️ Oct 22 to Nov 21, 2026
+---
+```
+""",
+        encoding="utf-8",
+    )
+    private_brief = finished / "secret-2026-11-21.md"
+    private_brief.write_text(
+        """🌐 last30days · Secret Plan · Oct 22 to Nov 21, 2026 · v4.5.0
+
+What I learned:
+
+Confidential Q4 contract negotiation token ZEBRA99 woven into prose.
+
+```text
+---
+✅ All agents reported back!
+├─ 📁 Your files: 1 note
+└─ 🗓️ Oct 22 to Nov 21, 2026
+---
+```
+""",
+        encoding="utf-8",
+    )
+
+    def _forbid_scan(*_args, **_kwargs):
+        raise AssertionError("index_entry must not invoke scan_library")
+
+    monkeypatch.setattr(library, "scan_library", _forbid_scan)
+
+    assert library_index.index_entry(
+        public_brief, db_path=db_path, source_format="finished-brief"
+    ) is True
+    assert library_index.index_entry(
+        private_brief, db_path=db_path, source_format="finished-brief"
+    ) is False
+
+    public_hits = library_index.search(
+        "refactors",
+        db_path=db_path,
+        store_db_path=tmp_path / "missing-store.db",
+    )
+    assert len(public_hits) == 1
+    assert public_hits[0].topic == "Anthropic"
+    assert public_hits[0].published_date == date(2026, 11, 21)
+
+    private_hits = library_index.search(
+        "ZEBRA99",
+        db_path=db_path,
+        store_db_path=tmp_path / "missing-store.db",
+    )
+    assert private_hits == []
+
+    # Full sync_library also excludes unbounded private corpus briefs.
+    monkeypatch.undo()
+    library_index.sync_library(memory, tmp_path / "missing-briefings", db_path=db_path)
+    assert (
+        library_index.search(
+            "ZEBRA99",
+            db_path=db_path,
+            store_db_path=tmp_path / "missing-store.db",
+        )
+        == []
+    )
+
+

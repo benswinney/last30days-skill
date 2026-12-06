@@ -90,6 +90,8 @@ _REGISTERS = {
             "hackernews": 1.35,
             "arxiv": 1.30,
             "devto": 1.25,
+            "v2ex": 1.15,
+            "juejin": 1.15,
             "grounding": 1.10,
         },
     ),
@@ -104,7 +106,7 @@ _REGISTERS = {
             "source_outcomes",
             "source_coverage",
         ),
-        item_budgets={"clusters": 6, "best_takes": 5, "top_comments": 8},
+        item_budgets={"clusters": 6, "best_takes": 5, "top_comments": 40},
         emphasis_weights={
             "tiktok": 1.60,
             "instagram": 1.50,
